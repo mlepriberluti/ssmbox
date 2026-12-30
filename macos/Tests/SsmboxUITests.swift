@@ -185,7 +185,7 @@ enum SsmboxUITests {
             let fullSize = measureView(PopoverView(vm: vm, actions: noopPopoverActions()))
             let layoutTime = CFAbsoluteTimeGetCurrent() - tLayout
             expectEqual(Int(round(fullSize.width)), 476, "2,500-host popover width stays 476pt")
-            expect(fullSize.height <= 680, "2,500-host popover height stays bounded (got \(fullSize.height))")
+            expect(fullSize.height >= 450 && fullSize.height <= 680, "2,500-host popover height stays bounded (got \(fullSize.height))")
             expect(layoutTime < 1.5, "2,500-host popover layout stays snappy (took \(layoutTime)s)")
 
             // Inline search narrowing 2,500 hosts down to 1 match shrinks cleanly.

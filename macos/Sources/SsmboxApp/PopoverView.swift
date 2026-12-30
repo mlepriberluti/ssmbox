@@ -112,7 +112,7 @@ public struct PopoverView: View {
     }
 
     private var showWelcomeState: Bool {
-        if config.needsCLIPath { return true }
+        if !backend.isStateLoaded && config.needsCLIPath { return true }
         if backend.isStateLoaded && !backend.snapshot.cache.exists && backend.snapshot.instances.isEmpty {
             return true
         }
