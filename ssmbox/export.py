@@ -49,7 +49,7 @@ def export_to_csv(cache_data: dict[str, Any], output_path: str | Path) -> Path:
     target = Path(output_path).expanduser()
     target.parent.mkdir(parents=True, exist_ok=True)
     instances = flatten_cached_instances(cache_data)
-    target.write_text(export_instances_csv(instances, show_account=True), encoding="utf-8")
+    target.write_text(export_instances_csv(instances, show_account=True), encoding="utf-8", newline="")
     return target
 
 
