@@ -845,8 +845,11 @@ public struct PopoverView: View {
         switch result {
         case .success:
             actions.onClose()
-            // Refresh state shortly after launch so Recent list stays current.
-            DispatchQueue.main.asyncAfter(deadline: .now() + 2.5) {
+            // Refresh state shortly after launch so Recent list stays current even after STS/SSO checks.
+            DispatchQueue.main.asyncAfter(deadline: .now() + 2.0) {
+                backend.refreshState()
+            }
+            DispatchQueue.main.asyncAfter(deadline: .now() + 6.0) {
                 backend.refreshState()
             }
         case .failure(let err):

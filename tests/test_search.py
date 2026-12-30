@@ -114,10 +114,31 @@ def test_completer_offers_history_and_completes_last_term(sample_cache):
     c = TermCompleter(["web", "api"], [("dev-web-01", "dev/us-east-1")])
     assert [x.text for x in _complete(c, "")] == ["web", "api"]
 
+    c_recent = TermCompleter(
+        ["web"],
+        [("dev-web-01", "dev/us-east-1")],
+        recent=[("prod-api-01", "recent connection · prod/eu-west-1"), ("web", "recent connection")],
+    )
+    assert [x.text for x in _complete(c_recent, "")] == ["prod-api-01", "web"]
+    assert [x.text for x in _complete(c_recent, "prod")] == ["prod-api-01"]
+
     c2 = TermCompleter([], cached_names(load_cache()))
     completions = _complete(c2, "api, work")
     assert [x.text for x in completions] == ["dev-worker-01", "dev-worker-02"]
     assert all(x.start_position == -len("work") for x in completions)
+
+
+def test_recent_connection_suggestions_reads_shared_history(instance):
+    from ssmbox.config import save_history
+    from ssmbox.search import recent_connection_suggestions
+
+    save_history("prod", "eu-west-1", instance("prod-db-01", "i-0001"))
+    save_history("dev", "us-east-1", instance("N/A", "i-0002"))
+    suggestions = recent_connection_suggestions()
+    assert suggestions == [
+        ("i-0002", "recent connection · dev/us-east-1"),
+        ("prod-db-01", "recent connection · prod/eu-west-1"),
+    ]
 
     c3 = TermCompleter(["web", "api"], [])
     assert [x.text for x in _complete(c3, "web, ")] == ["api"]

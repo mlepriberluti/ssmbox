@@ -16,7 +16,7 @@ from prompt_toolkit.completion import Completer, Completion
 from rich.markup import escape
 
 from ssmbox.cache import load_cache, search_cache
-from ssmbox.config import load_search_history, save_search_term
+from ssmbox.config import load_history, load_search_history, save_search_term
 from ssmbox.constants import console
 from ssmbox.helpers import (
     extract_inline_filters,
@@ -38,9 +38,15 @@ class TermCompleter(Completer):
     names that contain what was typed. Terms already entered are not offered.
     """
 
-    def __init__(self, history: list[str] | None, names: list[tuple[str, str]] | None):
+    def __init__(
+        self,
+        history: list[str] | None,
+        names: list[tuple[str, str]] | None,
+        recent: list[tuple[str, str]] | None = None,
+    ):
         self.history = list(history or [])
         self.names = list(names or [])  # [(name, meta)]
+        self.recent = list(recent or [])  # [(name_or_id, meta)]
 
     def get_completions(self, document: Any, _complete_event: Any) -> Iterable[Completion]:
         before = document.text_before_cursor
@@ -62,6 +68,13 @@ class TermCompleter(Completer):
             count += 1
             return Completion(text, start_position=start, display_meta=meta)
 
+        for target, meta in self.recent:
+            if count >= MAX_SUGGESTIONS:
+                return
+            if not q or q in target.lower():
+                comp = _offer(target, meta)
+                if comp:
+                    yield comp
         for hist in self.history:
             if count >= MAX_SUGGESTIONS:
                 return
@@ -78,6 +91,26 @@ class TermCompleter(Completer):
                 comp = _offer(name, meta)
                 if comp:
                     yield comp
+
+
+def recent_connection_suggestions() -> list[tuple[str, str]]:
+    """Recent connected server names (from shared ``last_session.json``) for search completion."""
+    entries: list[tuple[str, str]] = []
+    seen: set[str] = set()
+    for item in load_history():
+        inst = item.get("instance") or {}
+        name = str(inst.get("name") or "").strip()
+        iid = str(inst.get("id") or "").strip()
+        label = name if (name and name != "N/A") else iid
+        if not label or label.lower() in seen:
+            continue
+        seen.add(label.lower())
+        profile = item.get("profile") or ""
+        region = item.get("region") or ""
+        loc = f"{profile}/{region}" if profile and region else (profile or region)
+        meta = f"recent connection · {loc}" if loc else "recent connection"
+        entries.append((label, meta))
+    return entries
 
 
 def cached_names(cache: dict[str, Any] | None) -> list[tuple[str, str]]:
@@ -105,14 +138,15 @@ def cached_names(cache: dict[str, Any] | None) -> list[tuple[str, str]]:
 def prompt_search(message: str = "Search servers:", default: str = "") -> str | None:
     """Prompt for a search with Tab completion. Returns normalised string or ``None``."""
     history = load_search_history()
+    recent = recent_connection_suggestions()
     question = questionary.text(
         message,
         default=default,
         instruction=SEARCH_INSTRUCTION,
-        completer=TermCompleter(history, cached_names(load_cache())),
+        completer=TermCompleter(history, cached_names(load_cache()), recent=recent),
         complete_while_typing=True,
     )
-    if history and not default:
+    if (history or recent) and not default:
         app = question.application
         app.pre_run_callables.append(lambda: app.current_buffer.start_completion(select_first=False))
     answer = question.ask()
