@@ -177,11 +177,12 @@ def test_ensure_pty_raw_preserves_ctrl_c_after_stty_cbreak():
     try:
         slave_name = os.ttyname(slave)
         tty.setraw(slave, when=termios.TCSANOW)
-        subprocess.run(["stty", "cbreak", "-echo"], stdin=slave, check=True)
+        # Simulate session-manager-plugin enabling cbreak/ISIG on startup (portable across BSD & GNU stty)
+        subprocess.run(["stty", "-icanon", "isig", "-echo"], stdin=slave, check=True)
         os.write(slave, b"unread-output\r\n")
 
         shell.ensure_pty_raw(master, slave_name)
-        assert os.read(master, 64) == b"unread-output\r\r\n"
+        assert os.read(master, 64) in (b"unread-output\r\n", b"unread-output\r\r\n")
 
         os.write(master, b"\x03")
         rlist, _, _ = select.select([slave], [], [], 0.2)
