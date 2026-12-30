@@ -87,7 +87,7 @@ def test_cli_lookup_subcommand_and_legacy_alias_json(sample_cache, capsys):
 
 
 def test_cli_run_single_and_multi(sample_cache, monkeypatch, capsys):
-    monkeypatch.setattr(cli, "validate_credentials", lambda p, r: "fake-sess")
+    monkeypatch.setattr(cli, "validate_credentials", lambda p, r, **kw: "fake-sess")
     monkeypatch.setattr(cli, "log_connection", lambda *a, **kw: None)
     monkeypatch.setattr(
         cli,
@@ -155,7 +155,7 @@ def test_cli_forward_subcommand_and_preset(sample_cache, monkeypatch):
 def test_cli_cp_inband_upload_json(sample_cache, tmp_path, monkeypatch, capsys):
     f = tmp_path / "hello.txt"
     f.write_text("hi", encoding="utf-8")
-    monkeypatch.setattr(cli, "validate_credentials", lambda p, r: "fake-sess")
+    monkeypatch.setattr(cli, "validate_credentials", lambda p, r, **kw: "fake-sess")
     monkeypatch.setattr(
         cli,
         "inband_upload",
@@ -175,7 +175,7 @@ def test_cli_cp_inband_upload_json(sample_cache, tmp_path, monkeypatch, capsys):
 
 
 def test_cli_param_get_prints_raw_value_only_on_stdout(monkeypatch, capsys):
-    def fake_val(p, r):
+    def fake_val(p, r, **kw):
         cli.console.print("[green]✓ Authenticated as: arn:aws:sts::111111111111[/]")
         return "fake-sess"
 
@@ -258,3 +258,40 @@ def test_non_interactive_bare_invocation_exits_cleanly_without_rebuilding_cache(
     assert exc.value.code == 2
     assert rebuilt == []
     assert "requires a TTY" in capsys.readouterr().err
+
+
+def test_cli_state_favorite_preset_and_non_interactive(sample_cache, capsys):
+    from ssmbox import aws
+
+    # favorite add / list / remove
+    with pytest.raises(SystemExit) as exc:
+        cli.main(["favorite", "add", "i-0000000000000001", "-o", "json"])
+    assert exc.value.code == 0
+    assert json.loads(capsys.readouterr().out)["added"] == "i-0000000000000001"
+
+    # preset add / list / remove
+    with pytest.raises(SystemExit) as exc2:
+        cli.main(["preset", "add", "dev-pg", "--local", "15432", "--remote", "db.internal:5432", "-o", "json"])
+    assert exc2.value.code == 0
+    assert json.loads(capsys.readouterr().out)["saved"] == "dev-pg"
+
+    # state --include-instances -o json returns everything in one atomic payload
+    with pytest.raises(SystemExit) as exc3:
+        cli.main(["--non-interactive", "state", "--include-instances", "-o", "json"])
+    assert exc3.value.code == 0
+    snap = json.loads(capsys.readouterr().out)
+    assert snap["cache"]["count"] == 5
+    assert len(snap["instances"]) == 5
+    assert len(snap["favorites"]) == 1
+    assert len(snap["presets"]) == 1
+    assert aws.is_non_interactive() is False  # cleaned up in finally
+
+    with pytest.raises(SystemExit) as exc4:
+        cli.main(["favorite", "remove", "i-0000000000000001", "-o", "json"])
+    assert exc4.value.code == 0
+    assert json.loads(capsys.readouterr().out)["removed"] == "i-0000000000000001"
+
+    with pytest.raises(SystemExit) as exc5:
+        cli.main(["preset", "remove", "dev-pg", "-o", "json"])
+    assert exc5.value.code == 0
+    assert json.loads(capsys.readouterr().out)["removed"] == "dev-pg"

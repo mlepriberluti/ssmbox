@@ -28,8 +28,19 @@ jobs:
           name: python-dist
           path: dist/*
 
+  build-macos-dmg:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v7
+      - run: ./macos/package_dmg.sh --rebuild
+      - run: ./macos/Tests/run_tests.sh
+      - uses: actions/upload-artifact@v7
+        with:
+          name: macos-dmg
+          path: dist/*.dmg*
+
   publish-release:
-    needs: [build-python]
+    needs: [build-python, build-macos-dmg]
     if: startsWith(github.ref, 'refs/tags/v')
     runs-on: ubuntu-latest
     steps:

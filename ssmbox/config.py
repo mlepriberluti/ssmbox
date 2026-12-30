@@ -342,19 +342,23 @@ def save_favorites(favorites: list[dict[str, Any]]) -> None:
         console.print(f"[yellow]⚠ Could not save favorites: {exc}[/]")
 
 
-def add_favorite(profile: str, region: str, instance: dict[str, Any]) -> None:
+def add_favorite(
+    profile: str, region: str, instance: dict[str, Any], *, quiet: bool = False
+) -> None:
     favs = load_favorites()
     favs = [f for f in favs if f.get("instance", {}).get("id") != instance["id"]]
     favs.append({"profile": profile, "region": region, "instance": _strip_location(instance)})
     save_favorites(favs)
-    console.print(f"[green]✓ Added {instance['name']} to favorites.[/]")
+    if not quiet:
+        console.print(f"[green]✓ Added {instance['name']} to favorites.[/]")
 
 
-def remove_favorite(instance_id: str) -> None:
+def remove_favorite(instance_id: str, *, quiet: bool = False) -> None:
     favs = load_favorites()
     favs = [f for f in favs if f.get("instance", {}).get("id") != instance_id]
     save_favorites(favs)
-    console.print("[green]✓ Removed from favorites.[/]")
+    if not quiet:
+        console.print("[green]✓ Removed from favorites.[/]")
 
 
 def is_favorite(instance_id: str) -> bool:
@@ -433,6 +437,8 @@ def add_port_preset(
     local_port: int,
     remote_port: int,
     remote_host: str | None = None,
+    *,
+    quiet: bool = False,
 ) -> None:
     presets = load_port_presets()
     preset: dict[str, Any] = {
@@ -445,7 +451,8 @@ def add_port_preset(
     presets = [p for p in presets if p.get("name") != name]
     presets.append(preset)
     save_port_presets(presets)
-    console.print(f"[green]✓ Preset '{name}' saved.[/]")
+    if not quiet:
+        console.print(f"[green]✓ Preset '{name}' saved.[/]")
 
 
 # ── Search history ────────────────────────────────────────────────────────────

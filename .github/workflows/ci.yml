@@ -36,17 +36,37 @@ jobs:
             --include='*/ssmbox/paths.py,*/ssmbox/config.py,*/ssmbox/tls.py,*/ssmbox/cabundle.py,*/ssmbox/debug.py,*/ssmbox/cache.py,*/ssmbox/helpers.py,*/ssmbox/search.py,*/ssmbox/commands.py,*/ssmbox/transfer.py,*/ssmbox/params.py,*/ssmbox/sessions.py,*/ssmbox/terminals.py,*/ssmbox/export.py,*/ssmbox/doctor.py,*/ssmbox/docs.py,*/ssmbox/completion.py' \
             --fail-under=80
 
+  shell:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - run: sudo apt-get update && sudo apt-get install -y shellcheck
+      - run: shellcheck macos/build.sh macos/package_dmg.sh macos/install_launch_agent.sh macos/Tests/run_tests.sh macos/Tests/capture_screenshots.sh
+
+  macos:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v7
+      - run: ./macos/build.sh
+      - run: lipo -info macos/Ssmbox.app/Contents/MacOS/Ssmbox
+      - run: lipo -archs macos/Ssmbox.app/Contents/MacOS/Ssmbox | grep -q arm64
+      - run: lipo -archs macos/Ssmbox.app/Contents/MacOS/Ssmbox | grep -q x86_64
+      - run: ./macos/Tests/run_tests.sh
+
   invariants:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
+      - name: No string-sniffing in Swift decision paths
+        run: |
+          ! grep -rn 'output.contains(' macos/Sources/
       - name: No blanket TLS warning suppression
         run: |
           ! grep -rnE '^[[:space:]]*(urllib3\.)?disable_warnings\(' ssmbox/
           ! grep -rnE '^[[:space:]]*warnings\.(simplefilter|filterwarnings)\([[:space:]]*["'"'"']ignore["'"'"']' ssmbox/
       - name: No personal absolute paths or hardcoded credential directories
         run: |
-          ! grep -rIn --exclude-dir=.git --exclude-dir=.venv -E '(/Users/[a-zA-Z0-9._-]+|/home/[a-zA-Z0-9._-]+|C:\\creds\\)' ssmbox tests README.md SECURITY.md CONTRIBUTING.md config.yaml.example
+          ! grep -rIn --exclude-dir=.git --exclude-dir=.venv -E '(/Users/[a-zA-Z0-9._-]+|/home/[a-zA-Z0-9._-]+|C:\\creds\\)' ssmbox macos tests README.md SECURITY.md CONTRIBUTING.md config.yaml.example
       - name: No tracked runtime, config, or build artifacts
         run: |
-          ! git ls-files | grep -E '(^|/)__pycache__/|\.pyc$|\.venv/|^config\.yaml$|\.connection_log\.csv|\.favorites\.json|\.instance_cache\.json|\.last_session\.json|\.port_presets\.json|\.search_history\.json|\.grid_history\.json|\.xlsx$|\.rdp$'
+          ! git ls-files | grep -E '(^|/)__pycache__/|\.pyc$|\.venv/|\.app/|\.dmg$|^config\.yaml$|\.connection_log\.csv|\.favorites\.json|\.instance_cache\.json|\.last_session\.json|\.port_presets\.json|\.search_history\.json|\.grid_history\.json|\.xlsx$|\.rdp$'

@@ -38,3 +38,12 @@ When `--debug` / `-d` is passed, `ssmbox` prints AWS SDK HTTP request/response d
 
 - **Quick RDP (Windows):** Creates a unique per-session local administrator (`ssmbox-rdp-<hex>`) with a random 16-character password and deletes the user and temporary `.rdp` file inside a `finally` block on exit.
 - **Quick SFTP / SSM-SSH (Linux):** Defaults to an ephemeral loopback-only `sshd` bound to `127.0.0.1` with a freshly generated `ed25519` key (`restrict,expiry-time=...` when supported by target OpenSSH) and an automatic TTL teardown safety net, leaving `/etc/ssh/sshd_config` untouched.
+
+## macOS Menu-Bar App (`Ssmbox.app`)
+
+- **Thin CLI wrapper:** `Ssmbox.app` delegates all AWS API calls and local config/state writes to the `ssmbox` CLI using `--non-interactive` and structured `-o json` output.
+- **Redacted in-memory logs:** Execution logs shown in the Logs window pass through `LogRedactor`, stripping AWS access keys, secret keys, session tokens, Bearer headers, PEM blocks, and long token blobs before display or export.
+- **Masked secrets:** Parameter Store `SecureString` values stay masked (`••••••`) in the UI until the user clicks **Reveal** and are never written to app logs.
+- **Tunnel cleanup:** Local port-forwarding processes spawned by `TunnelManager` are torn down via recursive process-tree termination (`SIGTERM`, escalating to `SIGKILL`) when stopped or when `Ssmbox.app` quits, preventing orphaned `session-manager-plugin` listeners on `localhost`.
+- **Optional LaunchAgent:** Enabling Launch at Login writes a user plist to `~/Library/LaunchAgents/io.github.mlepriberluti.ssmbox.plist` and logs stdout/stderr under `~/Library/Logs/Ssmbox/`.
+- **Warp ephemeral launcher scripts:** When Warp is selected as the terminal app, Ssmbox creates a `0700` temporary `.command` script that immediately deletes itself before `exec`-ing `ssmbox`.

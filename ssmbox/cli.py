@@ -16,7 +16,7 @@ from rich.panel import Panel
 from rich.text import Text
 
 from ssmbox import __version__, paths
-from ssmbox.aws import validate_credentials
+from ssmbox.aws import get_profiles, set_non_interactive, validate_credentials
 from ssmbox.cabundle import configure_ca_bundle
 from ssmbox.cache import (
     build_cache,
@@ -41,22 +41,26 @@ from ssmbox.completion import (
     generate_completion_script,
 )
 from ssmbox.config import (
+    add_favorite,
+    add_port_preset,
     load_config,
     load_favorites,
     load_grid_config,
     load_history,
     load_port_presets,
     log_connection,
+    remove_favorite,
     resolve_default_region,
     save_config,
     save_grid_history,
+    save_port_presets,
     validate_config,
 )
 from ssmbox.constants import DEFAULT_SSM_PLUGIN_URL, GO_BACK, console
 from ssmbox.debug import enable_debug
 from ssmbox.docs import DOC_TOPIC_SLUGS, flow_documentation, print_documentation
 from ssmbox.doctor import run_doctor
-from ssmbox.export import export_inventory
+from ssmbox.export import export_inventory, flatten_cached_instances
 from ssmbox.flows import (
     flow_connect,
     flow_connect_grid,
@@ -100,6 +104,7 @@ from ssmbox.port_forward import (
     is_local_port_in_use,
     parse_remote_forward_spec,
 )
+from ssmbox.rdp import quick_rdp
 from ssmbox.search import print_term_summary, resolve_terms
 from ssmbox.sessions import (
     find_and_terminate_session,
@@ -108,7 +113,7 @@ from ssmbox.sessions import (
     sessions_table,
 )
 from ssmbox.shell import connect_to_instance
-from ssmbox.ssh_tunnel import download_file_ssh, upload_file_ssh
+from ssmbox.ssh_tunnel import download_file_ssh, quick_sftp, upload_file_ssh
 from ssmbox.terminals import multi_connect
 from ssmbox.transfer import (
     INBAND_MAX_UPLOAD_BYTES,
@@ -318,6 +323,13 @@ def _add_global_flags(parser: argparse.ArgumentParser, is_subparser: bool = Fals
         default=sup if is_subparser else None,
         help="Search filter (used with interactive shortcut or `sessions`)",
     )
+    parser.add_argument(
+        "--non-interactive",
+        dest="non_interactive",
+        action="store_true",
+        default=sup if is_subparser else False,
+        help="Never prompt or trigger interactive browser SSO login (for automation & GUI)",
+    )
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -394,6 +406,27 @@ def build_parser() -> argparse.ArgumentParser:
     p_cp.add_argument("--via", choices=["auto", "inband", "ssh", "s3"], default="auto", help="Transfer transport")
     p_cp.add_argument("--s3-bucket", default=None, metavar="s3://BUCKET[/PREFIX]", help="S3 bucket/prefix override")
     p_cp.add_argument("--keep-staging", action="store_true", help="Retain temporary S3 staging object")
+
+    # rdp / sftp direct launchers
+    p_rdp = _sub("rdp", "Start Quick RDP session to a matched Windows instance")
+    p_rdp.add_argument("target", help="Target Windows instance name, ID, or IP")
+
+    p_sftp = _sub("sftp", "Start Quick SFTP tunnel to a matched Linux instance")
+    p_sftp.add_argument("target", help="Target Linux instance name, ID, or IP")
+
+    # favorite
+    p_fav_cmd = _sub("favorite", "Manage saved favorite instances (list | add <target> | remove <id>)")
+    p_fav_cmd.add_argument("fav_args", nargs="*", metavar="ACTION", help="[list] | add <target> | remove <instance-id>")
+
+    # preset
+    p_preset = _sub("preset", "Manage saved port-forwarding presets (list | add <name> ... | remove <name>)")
+    p_preset.add_argument("preset_args", nargs="*", metavar="ACTION", help="[list] | add <name> | remove <name>")
+    p_preset.add_argument("--local", type=int, default=None, metavar="PORT", help="Local port for preset add")
+    p_preset.add_argument("--remote", default=None, metavar="PORT_OR_HOST:PORT", help="Remote port or host:port for preset add")
+
+    # state (machine-readable local snapshot for scripts & menu-bar app)
+    p_state = _sub("state", "Emit local config, cache, favorites, recents, and presets snapshot (zero AWS calls)")
+    p_state.add_argument("--include-instances", action="store_true", help="Include full flattened cached instance list")
 
     # param
     p_param = _sub("param", "SSM Parameter Store CRUD: get | list | put | delete")
@@ -556,7 +589,7 @@ def cli_run(config: dict[str, Any], args: argparse.Namespace, passthrough: list[
 
     if len(res.instances) == 1:
         hit = res.instances[0]
-        session = validate_credentials(hit["profile"], hit["region"])
+        session = validate_credentials(hit["profile"], hit["region"], quiet=(args.output == "json"))
         if session is None:
             sys.exit(1)
         is_win = detect_platform(hit) == "Windows"
@@ -729,7 +762,7 @@ def cli_cp(config: dict[str, Any], args: argparse.Namespace) -> None:
     if via == "ssh":
         check_ssm_plugin(config.get("ssm_plugin_url"))
 
-    session = validate_credentials(hit["profile"], hit["region"])
+    session = validate_credentials(hit["profile"], hit["region"], quiet=(args.output == "json"))
     if session is None:
         sys.exit(1)
 
@@ -831,7 +864,7 @@ def cli_param(config: dict[str, Any], args: argparse.Namespace) -> None:
         profiles = config.get("profiles") or []
         profile = profiles[0] if profiles else None
 
-    session = validate_credentials(profile, region)
+    session = validate_credentials(profile, region, quiet=(args.output == "json"))
     if session is None:
         sys.exit(1)
 
@@ -933,7 +966,7 @@ def cli_sessions(config: dict[str, Any], args: argparse.Namespace) -> None:
 def cli_cache(config: dict[str, Any], args: argparse.Namespace) -> None:
     action = args.cache_action
     if action == "refresh":
-        build_cache(config)
+        build_cache(config, show_progress=not bool(args.non_interactive))
         sys.exit(0)
     if action == "clear":
         removed = clear_cache()
@@ -961,6 +994,140 @@ def cli_cache(config: dict[str, Any], args: argparse.Namespace) -> None:
         console.print(
             f"Cache: [bold]{payload['count']}[/] instance(s), {status} "
             f"(updated {payload['age']}) at {payload['path']}"
+        )
+    sys.exit(0)
+
+
+def cli_favorite(config: dict[str, Any], args: argparse.Namespace) -> None:
+    parts = args.fav_args or []
+    action = parts[0].lower() if parts else "list"
+    if action == "list":
+        favs = load_favorites()
+        if args.output == "json":
+            print(json.dumps(favs, indent=2, default=str))
+        elif not favs:
+            console.print("[dim]No favorites saved.[/]")
+        else:
+            for f in favs:
+                inst = f.get("instance") or {}
+                console.print(f"⭐ {inst.get('name', '?')} ({inst.get('id', '?')}) — {f.get('profile')}/{f.get('region')}")
+        sys.exit(0)
+    if action == "add":
+        if len(parts) != 2:
+            print("error: usage: ssmbox favorite add <target>", file=sys.stderr)
+            sys.exit(2)
+        hit = _resolve_single_target(config, parts[1], args)
+        add_favorite(hit["profile"], hit["region"], hit, quiet=(args.output == "json"))
+        if args.output == "json":
+            print(json.dumps({"added": hit["id"], "name": hit.get("name", "")}, indent=2))
+        sys.exit(0)
+    if action == "remove":
+        if len(parts) != 2:
+            print("error: usage: ssmbox favorite remove <instance-id>", file=sys.stderr)
+            sys.exit(2)
+        remove_favorite(parts[1], quiet=(args.output == "json"))
+        if args.output == "json":
+            print(json.dumps({"removed": parts[1]}, indent=2))
+        sys.exit(0)
+    print(f"error: unknown favorite action {action!r}; expected list, add, or remove", file=sys.stderr)
+    sys.exit(2)
+
+
+def cli_preset(args: argparse.Namespace) -> None:
+    parts = args.preset_args or []
+    action = parts[0].lower() if parts else "list"
+    if action == "list":
+        presets = load_port_presets()
+        if args.output == "json":
+            print(json.dumps(presets, indent=2, default=str))
+        elif not presets:
+            console.print("[dim]No port presets saved.[/]")
+        else:
+            for p in presets:
+                host = f"{p['remote_host']}:" if p.get("remote_host") else ""
+                console.print(f"• {p['name']}: localhost:{p['local_port']} → {host}{p['remote_port']}")
+        sys.exit(0)
+    if action == "add":
+        if len(parts) != 2 or args.local is None or not args.remote:
+            print("error: usage: ssmbox preset add <name> --local PORT --remote PORT|HOST:PORT", file=sys.stderr)
+            sys.exit(2)
+        if not (1 <= args.local <= 65535):
+            print(f"error: invalid --local port {args.local}: must be between 1 and 65535", file=sys.stderr)
+            sys.exit(2)
+        try:
+            r_host, r_port = parse_remote_forward_spec(args.remote)
+        except ValueError as exc:
+            print(f"error: {exc}", file=sys.stderr)
+            sys.exit(2)
+        add_port_preset(
+            parts[1],
+            args.local,
+            r_port,
+            remote_host=r_host or None,
+            quiet=(args.output == "json"),
+        )
+        if args.output == "json":
+            print(json.dumps({"saved": parts[1], "local_port": args.local, "remote_port": r_port, "remote_host": r_host or None}, indent=2))
+        sys.exit(0)
+    if action == "remove":
+        if len(parts) != 2:
+            print("error: usage: ssmbox preset remove <name>", file=sys.stderr)
+            sys.exit(2)
+        presets = load_port_presets()
+        kept = [p for p in presets if p.get("name") != parts[1]]
+        save_port_presets(kept)
+        if args.output == "json":
+            print(json.dumps({"removed": parts[1]}, indent=2))
+        else:
+            console.print(f"[green]✓ Removed preset '{parts[1]}'.[/]")
+        sys.exit(0)
+    print(f"error: unknown preset action {action!r}; expected list, add, or remove", file=sys.stderr)
+    sys.exit(2)
+
+
+def cli_state(config: dict[str, Any], args: argparse.Namespace) -> None:
+    cfg_path = paths.config_file()
+    cached = load_cache()
+    prev_grid = last_grid()
+    grid_payload = (
+        {"instances": prev_grid[0], "terminals": prev_grid[1]}
+        if prev_grid is not None
+        else None
+    )
+    payload: dict[str, Any] = {
+        "version": __version__,
+        "config_exists": cfg_path.exists(),
+        "config_path": str(cfg_path),
+        "state_dir": str(paths.state_dir()),
+        "profiles": list(config.get("profiles") or []),
+        "available_aws_profiles": get_profiles(),
+        "regions": list(config.get("regions") or []),
+        "default_profile": config.get("default_profile") or "",
+        "default_region": resolve_default_region(config),
+        "cache_expiry_days": int(config.get("cache_expiry_days", 14)),
+        "cache": {
+            "exists": cached is not None,
+            "path": str(paths.cache_file()),
+            "count": count_cached_instances(cached),
+            "age": get_cache_age_string(),
+            "valid": is_cache_valid(config),
+            "last_updated": (cached or {}).get("last_updated"),
+        },
+        "favorites": load_favorites(),
+        "recent": load_history(),
+        "presets": load_port_presets(),
+        "last_grid": grid_payload,
+    }
+    if getattr(args, "include_instances", False):
+        payload["instances"] = flatten_cached_instances(cached) if cached else []
+
+    if args.output == "json":
+        print(json.dumps(payload, indent=2, default=str))
+    else:
+        console.print(
+            f"ssmbox {__version__} · {payload['cache']['count']} cached instance(s) "
+            f"({payload['cache']['age']}) · {len(payload['favorites'])} favorite(s) · "
+            f"{len(payload['presets'])} preset(s)"
         )
     sys.exit(0)
 
@@ -1182,6 +1349,8 @@ def main(argv: list[str] | None = None) -> None:
 
         if args.debug:
             enable_debug(True)
+        if args.non_interactive:
+            set_non_interactive(True)
 
         pipe_clean_stdout = (
             args.output == "json"
@@ -1202,6 +1371,8 @@ def main(argv: list[str] | None = None) -> None:
             console.stderr = prev_console_stderr
             if args.debug:
                 enable_debug(False)
+            if args.non_interactive:
+                set_non_interactive(False)
     finally:
         paths.set_config_override(prev_override)
 
@@ -1234,6 +1405,12 @@ def _run_main(
         sys.exit(1)
 
     # Headless CLI commands (do not require session-manager-plugin)
+    if args.command == "state":
+        cli_state(config, args)
+    if args.command == "favorite":
+        cli_favorite(config, args)
+    if args.command == "preset":
+        cli_preset(args)
     if args.command == "export":
         cli_export(args)
     if args.command == "cache":
@@ -1253,6 +1430,21 @@ def _run_main(
         cli_forward(config, args)
 
     # Interactive / session commands require session-manager-plugin
+    if args.command == "rdp":
+        check_ssm_plugin(config.get("ssm_plugin_url"))
+        hit = _resolve_single_target(config, args.target, args)
+        if validate_credentials(hit["profile"], hit["region"]) is None:
+            sys.exit(1)
+        quick_rdp(hit["profile"], hit["region"], hit, config)
+        sys.exit(0)
+
+    if args.command == "sftp":
+        check_ssm_plugin(config.get("ssm_plugin_url"))
+        hit = _resolve_single_target(config, args.target, args)
+        if validate_credentials(hit["profile"], hit["region"]) is None:
+            sys.exit(1)
+        quick_sftp(hit["profile"], hit["region"], hit, config=config)
+        sys.exit(0)
     if args.command == "fav":
         check_ssm_plugin(config.get("ssm_plugin_url"))
         favorites = load_favorites()

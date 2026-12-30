@@ -28,6 +28,13 @@ server_inventory.xlsx
 *.xlsx
 *.rdp
 
+# macOS app build artifacts
+macos/Ssmbox.app/
+macos/.build-bundle/
+macos/.build/
+*.dmg
+*.dmg.sha256
+
 # OS & editors
 .DS_Store
 Thumbs.db

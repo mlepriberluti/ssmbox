@@ -1,39 +1,53 @@
 # ssmbox
 
-An interactive and scriptable AWS Systems Manager (SSM) CLI for multi-account shells, tiled terminal grids, fleet commands, port forwarding, file transfers, and Parameter Store.
+An interactive and scriptable AWS Systems Manager (SSM) CLI and macOS menu-bar app for multi-account shells, tiled terminal grids, fleet commands, port forwarding, file transfers, and Parameter Store.
 
-> **A quick note up front:** There are many mature, widely used tools in this space — the official [AWS CLI Session Manager plugin](https://docs.aws.amazon.com/systems-manager/latest/userguide/session-manager-working-with-install-plugin.html), [gossm](https://github.com/gjbae1212/gossm), [aws-ssm-tools (`ssm-session`)](https://github.com/mludvig/aws-ssm-tools), [ssmctl](https://github.com/rhysmcneill/ssmctl), and [e1s](https://github.com/keisku/e1s). `ssmbox` is not trying to replace them or claim to be the best option. It is an opinionated CLI I built for my own multi-account AWS workflow and decided to share in case it happens to fit yours too.
+> **A quick note up front:** There are many mature, widely used tools in this space — the official [AWS CLI Session Manager plugin](https://docs.aws.amazon.com/systems-manager/latest/userguide/session-manager-working-with-install-plugin.html), [gossm](https://github.com/gjbae1212/gossm), [aws-ssm-tools (`ssm-session`)](https://github.com/mludvig/aws-ssm-tools), [ssmctl](https://github.com/rhysmcneill/ssmctl), and [e1s](https://github.com/keisku/e1s). `ssmbox` is not trying to replace them or claim to be the best option. It is an opinionated tool I built for my own multi-account AWS workflow and decided to share in case it happens to fit yours too.
 
 ## What it does
 
-`ssmbox` indexes running EC2 instances across your configured AWS profiles and regions into a fast local cache, then gives you both an interactive terminal menu and pipe-friendly subcommands for day-to-day SSM work:
+`ssmbox` indexes running EC2 instances across your configured AWS profiles and regions into a fast local cache, and comes in two parts:
+
+- **`ssmbox` (Python CLI — macOS, Linux, Windows):** Holds all AWS logic, caching, TLS handling, interactive menus, and pipe-friendly subcommands.
+- **`Ssmbox.app` (macOS 13+ menu-bar app):** A lightweight native Swift/SwiftUI wrapper around the CLI with instant fuzzy search across 2,000+ cached hosts, one-click terminal shells / Quick RDP / Quick SFTP, multi-select tiled grids, managed local port-forwarding tunnels, live AWS SSM session management, a Parameter Store viewer, diagnostics, and redacted logs.
+
+Core capabilities:
 
 - **Interactive SSM shells:** Direct `boto3` `StartSession` + `session-manager-plugin` (no bastion, no SSH keys), with signal hygiene and optional Linux anti-`TMOUT` + idle PTY keepalive.
 - **Multi-pane tiled grids:** Open multiple servers (or N shells to one server) tiled in a new isolated iTerm2 window, `tmux`, Terminal.app, or Windows Terminal.
 - **Fleet search & filtering:** Comma-separated OR queries with live AWS fallback per missing term, ANDed `--tag KEY[=VALUE]` and `--platform linux|windows` filters, inline `tag:`/`os:` tokens, and `--output json`.
 - **Hardened fleet commands (`run`):** Run one-shot shell or PowerShell commands across 1 or hundreds of hosts, with offline-agent skipping, 24k-char truncation warnings, `executionTimeout` + auto-cancel, exit-code propagation, and `--concurrency`.
-- **Port & remote-host forwarding (`forward`):** Forward local ports to the instance or through it to private endpoints (RDS, Redis, etc.), with saved presets.
+- **Port & remote-host forwarding (`forward`):** Forward local ports to the instance or through it to private endpoints (RDS, Redis, etc.), with saved presets and managed background tunnels in `Ssmbox.app`.
 - **File transfers (`cp`):** In-band SSM base64 (zero S3/SSH, small files), direct ephemeral loopback SSM-SSH `scp` (Linux, with `/tmp` root-staging fallback), and S3 staging (Linux + Windows).
 - **Quick RDP (Windows) & Quick SFTP (Linux):** One-click GUI access with temporary credentials/keys and automatic teardown on exit.
 - **Extras:** SSM Parameter Store CRUD (`param`), active SSM session viewer/terminator (`sessions`), Security Group rule & prefix-list resolver, dynamic tab completion, CSV/JSON/optional Excel inventory export, and `doctor` diagnostics.
 
-## Terminal previews
+## Screenshots
 
 *(Rendered with 100% synthetic example accounts and EC2 instances.)*
 
 <p align="center">
-  <img src="docs/screenshots/lookup-and-card.png" alt="ssmbox lookup table and instance profile card" width="820" />
+  <img src="docs/screenshots/app-popover.png" alt="Ssmbox macOS menu-bar popover" width="440" />
 </p>
 
 <details>
-<summary>More previews (Fleet command &amp; Doctor diagnostics)</summary>
+<summary>More screenshots (Sessions &amp; Tunnels, Parameter Store, and CLI terminal previews)</summary>
 <br />
+<p align="center">
+  <img src="docs/screenshots/app-sessions-tunnels.png" alt="Ssmbox Sessions and Local Tunnels window" width="740" />
+</p>
+<p align="center">
+  <img src="docs/screenshots/app-params.png" alt="Ssmbox Parameter Store browser" width="720" />
+</p>
+<p align="center">
+  <img src="docs/screenshots/lookup-and-card.png" alt="ssmbox lookup table and instance profile card" width="820" />
+</p>
 <p align="center">
   <img src="docs/screenshots/doctor-and-sessions.png" alt="ssmbox doctor diagnostics and active SSM sessions" width="820" />
 </p>
 </details>
 
-## Install
+## Install the CLI
 
 Requires **Python 3.10+** and AWS's [`session-manager-plugin`](https://docs.aws.amazon.com/systems-manager/latest/userguide/session-manager-working-with-install-plugin.html) on `PATH` for interactive shells, port forwarding, and SSM-SSH transfers. AWS CLI v2 is optional (used for automatic `aws sso login` and grid fallback).
 
@@ -55,7 +69,7 @@ python3 -m venv .venv
 .venv/bin/pip install -e ".[dev]"
 ```
 
-## Quick start
+## Quick start (CLI)
 
 ### 1. Initialize configuration (optional — works zero-config with `~/.aws`)
 
@@ -102,6 +116,48 @@ ssmbox cp ./app.conf dev-web-01:/etc/app/app.conf --via inband
 export DB_PASS="$(ssmbox param get /myapp/prod/DB_PASSWORD)"
 ```
 
+## macOS Menu-Bar App (`Ssmbox.app`)
+
+`Ssmbox.app` requires **macOS 13.0+** and the `ssmbox` CLI installed (e.g. via `uv tool` or `pipx` in `~/.local/bin/ssmbox`, Homebrew, or a custom binary path in Settings).
+
+### Build from source (Command Line Tools only — no full Xcode needed)
+
+```bash
+./macos/build.sh
+open macos/Ssmbox.app
+```
+
+To package a drag-to-Applications `.dmg`:
+
+```bash
+./macos/package_dmg.sh
+```
+
+To start Ssmbox at login (also toggleable inside **Settings → General**):
+
+```bash
+./macos/install_launch_agent.sh
+# Remove with:
+./macos/install_launch_agent.sh --uninstall
+```
+
+### Key features in `Ssmbox.app`
+
+- **Instant fleet popover:** Fuzzy-search across 2,000+ cached instances by name, ID, private IP, profile, region, or tag; filter by Profile, OS (`Linux`/`Windows`), `★ Favs`, or `Recent`; click **Shell** or open the `•••` menu for **Quick RDP**, **Quick SFTP**, **2×/4×/6× Grid**, **Port Forward**, or **Copy IP / Instance ID / SSM Command**.
+- **Multi-select Grid mode:** Switch to the **Grid** tab to check multiple hosts (or pick one host + pane count) and launch a tiled terminal grid in one click.
+- **Managed local tunnels & live AWS sessions:** Start saved presets or custom local/remote port forwards directly from the menu bar, see active tunnels with one-click copy/stop, and inspect or terminate live AWS SSM sessions across accounts. Quitting `Ssmbox.app` cleanly terminates all managed local tunnel process trees.
+- **Terminal picker:** Defaults to **Auto** (iTerm2 if installed, else Terminal.app) and supports **iTerm2**, **Terminal.app**, **Ghostty**, **Warp**, **WezTerm**, **Kitty**, or a custom command template (`{cmd}`).
+- **Parameter Store browser:** Query parameters by profile, region, and path prefix; `SecureString` values stay masked until explicitly revealed.
+- **Right-click quick menu:** Fast access to pinned favorites, recent hosts, stopping all active tunnels, refreshing cache, and opening Doctor / Logs / Settings.
+
+### Honest caveats about macOS signing & permissions
+
+Builds default to ad-hoc signing (`codesign -s -`), since this personal project does not ship with an Apple Developer ID:
+
+- **Gatekeeper:** Opening a downloaded `.dmg` on another Mac may require clearing quarantine (`xattr -dr com.apple.quarantine /Applications/Ssmbox.app`).
+- **Automation permission:** Launching shells in iTerm2 or Terminal.app uses Apple Events (`osascript`). macOS will prompt once to allow `Ssmbox.app` to control your terminal app. If you have a local Keychain certificate or Developer ID, build with `CODESIGN_IDENTITY="Your Identity" ./macos/build.sh` so permissions persist across rebuilds.
+- **Launch at Login:** Uses a standard user `LaunchAgent` plist (`~/Library/LaunchAgents/io.github.mlepriberluti.ssmbox.plist`) rather than `SMAppService` (which requires a Developer ID).
+
 ## CLI commands
 
 | Command | Description |
@@ -113,9 +169,12 @@ export DB_PASS="$(ssmbox param get /myapp/prod/DB_PASSWORD)"
 | `ssmbox run [target] [--concurrency N] [-t 5m] -- <cmd>` | Execute a one-shot shell/PowerShell command on 1 or many instances |
 | `ssmbox forward <target> (--local N --remote M\|host:M \| --preset NAME)` | Start local or remote-host SSM port forwarding |
 | `ssmbox cp <src> <dst> [--via auto\|inband\|ssh\|s3]` | Copy files to/from Linux or Windows instances |
+| `ssmbox rdp <target>` / `ssmbox sftp <target>` | Launch Quick RDP (Windows) or Quick SFTP (Linux) directly |
 | `ssmbox param get\|list\|put\|delete ...` | Read, list, create/update, or delete SSM Parameter Store entries |
 | `ssmbox sessions [list \| terminate <id>]` | Inspect or terminate active AWS SSM sessions across accounts/regions |
-| `ssmbox fav` | Quick-connect to your first saved favorite |
+| `ssmbox fav` / `ssmbox favorite list\|add\|remove` | Quick-connect to your first favorite or manage saved favorites |
+| `ssmbox preset list\|add\|remove` | Manage saved port-forwarding presets |
+| `ssmbox state [--include-instances] [-o json]` | Emit a zero-AWS local state snapshot (config, cache, favorites, presets) |
 | `ssmbox cache refresh\|status\|clear` | Rebuild, inspect, or clear the local EC2 instance cache |
 | `ssmbox export --format csv\|json\|xlsx [--output-file PATH]` | Export cached inventory (`xlsx` requires optional `[excel]` extra) |
 | `ssmbox init` | Create or customize `~/.config/ssmbox/config.yaml` |
@@ -123,7 +182,7 @@ export DB_PASS="$(ssmbox param get /myapp/prod/DB_PASSWORD)"
 | `ssmbox completion bash\|zsh\|fish\|powershell` | Print dynamic tab-completion script (zero AWS latency) |
 | `ssmbox docs [topic]` | Print built-in guide & copy-paste examples for every feature |
 
-> **Legacy flag aliases:** Flat flags (`--connect`, `--run`, `--lookup`, `--grid`, `--forward`, `--cp`, `--param`, `--sessions`, `--terminate-session`, `--fav`, `--refresh-cache`, `--export-excel`, `--doctor`, `--completion`, `--docs`) are also accepted for muscle memory.
+> **Legacy flag aliases & automation:** Flat flags (`--connect`, `--run`, `--lookup`, `--grid`, `--forward`, `--cp`, `--param`, `--sessions`, `--terminate-session`, `--fav`, `--refresh-cache`, `--export-excel`, `--doctor`, `--completion`, `--docs`) are also accepted for muscle memory. Pass `--non-interactive` in scripts or background jobs to disable automatic browser `aws sso login` prompts and progress bars.
 
 ### Shell tab completion
 
@@ -161,15 +220,19 @@ Behind a TLS-inspecting proxy, point `ca_bundle:` in `config.yaml`, `AWS_CA_BUND
 ## Development & tests
 
 ```bash
+# Python CLI
 python3 -m venv .venv
 .venv/bin/pip install -e ".[dev]"
-
 .venv/bin/ruff check .
 .venv/bin/mypy ssmbox --ignore-missing-imports
 .venv/bin/pytest --cov=ssmbox --cov-report=term-missing
+
+# macOS menu-bar app (macOS 13+ with Command Line Tools)
+./macos/build.sh
+./macos/Tests/run_tests.sh
 ```
 
-The test suite is fully hermetic (isolating `HOME`, `XDG_CONFIG_HOME`, `SSMBOX_HOME`, `SSMBOX_CONFIG`, and `AWS_*` with zero live AWS calls) and includes scale tests covering 300–450+ EC2 instances, duplicate `Name` tags, missing tags, special characters, chunked API limits, and throttling/partial failures.
+The Python test suite is fully hermetic (isolating `HOME`, `XDG_CONFIG_HOME`, `SSMBOX_HOME`, `SSMBOX_CONFIG`, and `AWS_*` with zero live AWS calls) and includes scale tests covering 300–450+ EC2 instances, duplicate `Name` tags, missing tags, special characters, chunked API limits, and throttling/partial failures. The macOS Swift test suite runs both unit tests and headless AppKit/SwiftUI layout tests at 2,500-host scale.
 
 ## License
 

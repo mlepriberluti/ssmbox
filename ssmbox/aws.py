@@ -165,6 +165,17 @@ def find_shadowing_cli() -> str | None:
 
 
 _sso_lock = threading.Lock()
+_NON_INTERACTIVE = False
+
+
+def set_non_interactive(enabled: bool) -> None:
+    """Disable interactive prompts such as browser ``aws sso login``."""
+    global _NON_INTERACTIVE
+    _NON_INTERACTIVE = bool(enabled)
+
+
+def is_non_interactive() -> bool:
+    return _NON_INTERACTIVE
 
 
 def get_profiles() -> list[str]:
@@ -177,7 +188,7 @@ def get_profiles() -> list[str]:
 
 def try_sso_login(profile: str | None) -> bool:
     """Attempt ``aws sso login --profile <profile>`` using AWS CLI v2."""
-    if not profile:
+    if not profile or _NON_INTERACTIVE:
         return False
     with _sso_lock:
         console.print(
@@ -201,22 +212,31 @@ def try_sso_login(profile: str | None) -> bool:
             return False
 
 
-def validate_credentials(profile: str | None, region: str | None) -> boto3.Session | None:
+def validate_credentials(
+    profile: str | None, region: str | None, *, quiet: bool = False
+) -> boto3.Session | None:
     """Validate credentials via STS; attempt SSO refresh once on real auth failures."""
     for attempt in range(2):
         try:
             session = create_session(profile_name=profile, region_name=region)
             sts = make_client(session, "sts", region_name=region)
             identity = sts.get_caller_identity()
-            console.print(f"[green]✓ Authenticated as:[/] {escape(str(identity['Arn']))}")
+            if not quiet:
+                console.print(f"[green]✓ Authenticated as:[/] {escape(str(identity['Arn']))}")
             return session
         except ProfileNotFound as exc:
-            console.print(f"[red]✗ AWS profile not found: {escape(str(exc))}[/]")
+            if quiet:
+                print(f"error: AWS profile not found: {exc}", file=sys.stderr)
+            else:
+                console.print(f"[red]✗ AWS profile not found: {escape(str(exc))}[/]")
             return None
         except Exception as exc:
             if attempt == 0 and is_auth_error(exc) and try_sso_login(profile):
                 continue
-            console.print(f"[red]✗ Authentication failed: {escape(str(exc))}[/]")
+            if quiet:
+                print(f"error: Authentication failed: {exc}", file=sys.stderr)
+            else:
+                console.print(f"[red]✗ Authentication failed: {escape(str(exc))}[/]")
             return None
     return None
 
