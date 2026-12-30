@@ -36,6 +36,23 @@ jobs:
             --include='*/ssmbox/paths.py,*/ssmbox/config.py,*/ssmbox/tls.py,*/ssmbox/cabundle.py,*/ssmbox/debug.py,*/ssmbox/cache.py,*/ssmbox/helpers.py,*/ssmbox/search.py,*/ssmbox/commands.py,*/ssmbox/transfer.py,*/ssmbox/params.py,*/ssmbox/sessions.py,*/ssmbox/terminals.py,*/ssmbox/export.py,*/ssmbox/doctor.py,*/ssmbox/docs.py,*/ssmbox/completion.py' \
             --fail-under=80
 
+  python-windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+      - name: Verify standalone CLI install on Windows (no macOS or optional extras)
+        run: |
+          pip install -e .
+          ssmbox --version
+          ssmbox docs list | Out-Null
+      - name: Install dev dependencies and run tests
+        run: |
+          pip install -e ".[dev]"
+          pytest
+
   shell:
     runs-on: ubuntu-latest
     steps:

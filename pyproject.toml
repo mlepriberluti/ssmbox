@@ -52,6 +52,13 @@ ssmbox = "ssmbox.cli:main"
 [tool.hatch.build.targets.wheel]
 packages = ["ssmbox"]
 
+[tool.hatch.build.targets.sdist]
+exclude = [
+    "/macos",
+    "/docs",
+    "/.github",
+]
+
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 addopts = "-q -m 'not network'"

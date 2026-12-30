@@ -42,6 +42,7 @@ def test_parse_s3_url_and_staging_key():
     assert ".." not in key
 
 
+@pytest.mark.skipif(os.name == "nt", reason="POSIX /bin/sh required")
 def test_inband_upload_linux_end_to_end_real_sh(tmp_path, monkeypatch, instance):
     monkeypatch.setattr(transfer, "log_connection", lambda *a, **kw: None)
 

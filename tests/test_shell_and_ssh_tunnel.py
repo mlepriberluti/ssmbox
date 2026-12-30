@@ -31,6 +31,9 @@ def test_linux_keepalive_init_neutralizes_readonly_tmout():
     assert '[ "$_k" -lt 45 ]' in snippet
     assert not snippet.rstrip().endswith("sudo su")
 
+    if os.name == "nt":
+        return
+
     test_script = r"""
     cat << '__SSM_EOF__' > /tmp/.ssm_test_rc_$$
     readonly() { for _a in "$@"; do case "$_a" in *TMOUT*) return 0;; esac; done; builtin readonly "$@"; }
@@ -209,6 +212,7 @@ def _read_until_eof(fd: int, timeout: float):
     return data, False
 
 
+@pytest.mark.skipif(not shell.HAS_PTY, reason="POSIX /bin/sh and select() required")
 def test_keepalive_loop_and_bootstrap_close_terminal_cleanly():
     snippet = shell.keepalive_loop_snippet(keepalive_seconds=10)
     proc = subprocess.Popen(
@@ -327,6 +331,7 @@ def _keyopts_for(tmp_path, sshd_output: str) -> str:
     return next(line[5:] for line in res.stdout.splitlines() if line.startswith("OPTS="))
 
 
+@pytest.mark.skipif(os.name == "nt", reason="POSIX /bin/sh required")
 def test_key_options_and_inject_script_syntax(tmp_path):
     assert _keyopts_for(tmp_path, "unknown option -- V\nOpenSSH_8.0p1, OpenSSL 1.1.1k") == (
         'restrict,expiry-time="20261105143000"'

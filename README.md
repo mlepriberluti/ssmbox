@@ -1,15 +1,15 @@
 # ssmbox
 
-An interactive and scriptable AWS Systems Manager (SSM) CLI and macOS menu-bar app for multi-account shells, tiled terminal grids, fleet commands, port forwarding, file transfers, and Parameter Store.
+A cross-platform interactive and scriptable AWS Systems Manager (SSM) CLI (macOS, Linux, Windows) with an optional macOS menu-bar app, for multi-account shells, tiled terminal grids, fleet commands, port forwarding, file transfers, and Parameter Store.
 
 > **A quick note up front:** There are many mature, widely used tools in this space — the official [AWS CLI Session Manager plugin](https://docs.aws.amazon.com/systems-manager/latest/userguide/session-manager-working-with-install-plugin.html), [gossm](https://github.com/gjbae1212/gossm), [aws-ssm-tools (`ssm-session`)](https://github.com/mludvig/aws-ssm-tools), [ssmctl](https://github.com/rhysmcneill/ssmctl), and [e1s](https://github.com/keisku/e1s). `ssmbox` is not trying to replace them or claim to be the best option. It is an opinionated tool I built for my own multi-account AWS workflow and decided to share in case it happens to fit yours too.
 
 ## What it does
 
-`ssmbox` indexes running EC2 instances across your configured AWS profiles and regions into a fast local cache, and comes in two parts:
+`ssmbox` indexes running EC2 instances across your configured AWS profiles and regions into a fast local cache, and is split cleanly into two independent pieces:
 
-- **`ssmbox` (Python CLI — macOS, Linux, Windows):** Holds all AWS logic, caching, TLS handling, interactive menus, and pipe-friendly subcommands.
-- **`Ssmbox.app` (macOS 13+ menu-bar app):** A lightweight native Swift/SwiftUI wrapper around the CLI with instant fuzzy search across 2,000+ cached hosts, one-click terminal shells / Quick RDP / Quick SFTP, multi-select tiled grids, managed local port-forwarding tunnels, live AWS SSM session management, a Parameter Store viewer, diagnostics, and redacted logs.
+- **`ssmbox` (Cross-platform Python CLI — Windows, Linux, macOS):** Standalone pure-Python package holding all AWS logic, caching, TLS handling, interactive menus, and pipe-friendly subcommands. Installing the CLI installs **only** the Python CLI with zero macOS or GUI dependencies.
+- **`Ssmbox.app` (Optional — macOS 13+ menu-bar app):** An entirely optional native Swift/SwiftUI companion wrapper around the CLI, distributed separately as a `.dmg` (or built from source on macOS). You never need it to use `ssmbox`, and it is not included in the Python package.
 
 Core capabilities:
 
@@ -47,9 +47,9 @@ Core capabilities:
 </p>
 </details>
 
-## Install the CLI
+## Install the CLI (Windows, Linux, macOS)
 
-Requires **Python 3.10+** and AWS's [`session-manager-plugin`](https://docs.aws.amazon.com/systems-manager/latest/userguide/session-manager-working-with-install-plugin.html) on `PATH` for interactive shells, port forwarding, and SSM-SSH transfers. AWS CLI v2 is optional (used for automatic `aws sso login` and grid fallback).
+Requires **Python 3.10+** and AWS's [`session-manager-plugin`](https://docs.aws.amazon.com/systems-manager/latest/userguide/session-manager-working-with-install-plugin.html) on `PATH` for interactive shells, port forwarding, and SSM-SSH transfers. AWS CLI v2 is optional (used for automatic `aws sso login` and grid fallback). Installing the CLI is standalone and does **not** install the macOS menu-bar app.
 
 ```bash
 # With uv (recommended)
@@ -116,11 +116,11 @@ ssmbox cp ./app.conf dev-web-01:/etc/app/app.conf --via inband
 export DB_PASS="$(ssmbox param get /myapp/prod/DB_PASSWORD)"
 ```
 
-## macOS Menu-Bar App (`Ssmbox.app`)
+## Optional macOS Menu-Bar App (`Ssmbox.app`)
 
-`Ssmbox.app` requires **macOS 13.0+** and the `ssmbox` CLI installed (e.g. via `uv tool` or `pipx` in `~/.local/bin/ssmbox`, Homebrew, or a custom binary path in Settings).
+`Ssmbox.app` is completely optional — skip this section if you are on Windows or Linux, or prefer using the CLI directly. It requires **macOS 13.0+** and the `ssmbox` CLI installed (e.g. via `uv tool` or `pipx` in `~/.local/bin/ssmbox`, Homebrew, or a custom binary path in Settings).
 
-### Build from source (Command Line Tools only — no full Xcode needed)
+Download the universal `.dmg` from GitHub Releases (when tagged) or build locally from source with Command Line Tools only (no full Xcode needed):
 
 ```bash
 ./macos/build.sh
