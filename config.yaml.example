@@ -1,0 +1,64 @@
+# Copy to ~/.config/ssmbox/config.yaml (or set SSMBOX_CONFIG=/path/to/config.yaml).
+# You can also generate this interactively with: ssmbox init
+
+default_profile: dev
+default_region: us-east-1
+
+# AWS CLI profiles to index in the local instance cache.
+# If omitted or empty, ssmbox falls back to profiles discovered in ~/.aws/config.
+profiles:
+  - dev
+  - staging
+
+# AWS regions to search and cache across the configured profiles.
+regions:
+  - us-east-1
+  - eu-west-1
+
+# Days before the local EC2 instance cache is marked stale.
+cache_expiry_days: 14
+
+# Optional custom corporate/proxy root CA PEM (merged with standard public roots).
+# Can also be set via AWS_CA_BUNDLE or --ca-bundle.
+# ca_bundle: ~/.config/ssmbox/corp-ca.pem
+
+# Optional S3 buckets used as staging intermediaries for large file transfers,
+# keyed by "<profile>/<region>".
+s3_buckets:
+  dev/us-east-1: example-ssm-staging-dev-use1
+  staging/eu-west-1: example-ssm-staging-stg-euw1
+
+# Interactive Linux shell session behaviour.
+shell:
+  keepalive: true           # disable remote bash TMOUT + send idle keepalives
+  keepalive_seconds: 60     # interval between idle keepalive pulses (10-600)
+  auto_sudo: false          # run `sudo su` automatically on Linux connect
+
+# Multi-terminal tiled grid defaults.
+grid:
+  max_panes: 12             # cap on simultaneous panes opened at once
+  default_terminals: 4      # default pane count when opening a grid to one host
+  terminal: auto            # auto | iterm | tmux | terminal_app | wt | windows_console
+  sync_panes: auto          # tmux only: auto syncs multi-host grids, not single-host
+
+# Quick SFTP / ephemeral SSM-SSH transfer settings (Linux targets).
+quick_sftp:
+  ephemeral_sshd: true      # spawn a temporary loopback sshd (leaves /etc/ssh/sshd_config untouched)
+  candidate_users:
+    - ec2-user
+    - ubuntu
+    - admin
+    - rocky
+    - centos
+    - cloud-user
+  default_user: ""          # blank = 'root' (ephemeral sshd) or first matching candidate_user
+  remote_port: 22
+  local_port_base: 2222
+  key_ttl_minutes: 30
+  harden_key: true          # apply OpenSSH `restrict` + `expiry-time` key options
+  gui_clients:
+    darwin:
+      - FileZilla
+      - Cyberduck
+    windows:
+      - WinSCP

@@ -1,0 +1,37 @@
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+*.egg-info/
+.eggs/
+build/
+dist/
+.venv/
+venv/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.coverage
+coverage.xml
+htmlcov/
+
+# Live config & runtime state (never commit)
+config.yaml
+.connection_log.csv
+.favorites.json
+.instance_cache.json
+.last_session.json
+.port_presets.json
+.search_history.json
+.grid_history.json
+server_inventory.xlsx
+*.xlsx
+*.rdp
+
+# OS & editors
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
+*.swp
+*.swo

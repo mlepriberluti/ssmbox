@@ -1,0 +1,52 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  python:
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        python-version: ["3.10", "3.12", "3.13"]
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: ${{ matrix.python-version }}
+      - name: Verify base package dependencies (without optional extras)
+        run: |
+          pip install -e .
+          python -c "import ssmbox, ssmbox.cli, ssmbox.doctor, ssmbox.export; print(ssmbox.__version__)"
+          ssmbox --version
+          ssmbox docs list > /dev/null
+      - name: Install dev dependencies
+        run: pip install -e ".[dev]"
+      - name: Lint with ruff
+        run: ruff check .
+      - name: Typecheck with mypy
+        run: mypy ssmbox --ignore-missing-imports
+      - name: Test with pytest & coverage
+        run: pytest --cov=ssmbox --cov-report=term-missing
+      - name: Coverage gate on core modules (>= 80%)
+        run: |
+          coverage report \
+            --include='*/ssmbox/paths.py,*/ssmbox/config.py,*/ssmbox/tls.py,*/ssmbox/cabundle.py,*/ssmbox/debug.py,*/ssmbox/cache.py,*/ssmbox/helpers.py,*/ssmbox/search.py,*/ssmbox/commands.py,*/ssmbox/transfer.py,*/ssmbox/params.py,*/ssmbox/sessions.py,*/ssmbox/terminals.py,*/ssmbox/export.py,*/ssmbox/doctor.py,*/ssmbox/docs.py,*/ssmbox/completion.py' \
+            --fail-under=80
+
+  invariants:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - name: No blanket TLS warning suppression
+        run: |
+          ! grep -rnE '^[[:space:]]*(urllib3\.)?disable_warnings\(' ssmbox/
+          ! grep -rnE '^[[:space:]]*warnings\.(simplefilter|filterwarnings)\([[:space:]]*["'"'"']ignore["'"'"']' ssmbox/
+      - name: No personal absolute paths or hardcoded credential directories
+        run: |
+          ! grep -rIn --exclude-dir=.git --exclude-dir=.venv -E '(/Users/[a-zA-Z0-9._-]+|/home/[a-zA-Z0-9._-]+|C:\\creds\\)' ssmbox tests README.md SECURITY.md CONTRIBUTING.md config.yaml.example
+      - name: No tracked runtime, config, or build artifacts
+        run: |
+          ! git ls-files | grep -E '(^|/)__pycache__/|\.pyc$|\.venv/|^config\.yaml$|\.connection_log\.csv|\.favorites\.json|\.instance_cache\.json|\.last_session\.json|\.port_presets\.json|\.search_history\.json|\.grid_history\.json|\.xlsx$|\.rdp$'
