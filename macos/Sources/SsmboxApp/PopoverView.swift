@@ -61,7 +61,9 @@ public final class PopoverViewModel: ObservableObject {
 }
 
 public struct PopoverView: View {
-    public static let popoverWidth: CGFloat = 476
+    public static let popoverWidth: CGFloat = 480
+    public static let browserHeight: CGFloat = 560
+    public static let welcomeHeight: CGFloat = 230
     public static let maxVisibleRows: Int = 50
 
     @ObservedObject private var backend = SsmboxBackend.shared
@@ -136,6 +138,7 @@ public struct PopoverView: View {
 
             if showWelcomeState {
                 welcomeSection
+                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
             } else {
                 searchAndFilterBar
                 Divider()
@@ -146,12 +149,17 @@ public struct PopoverView: View {
                 }
 
                 instanceListSection
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
             }
 
             Divider()
             footerSection
         }
-        .frame(width: Self.popoverWidth)
+        .frame(
+            width: Self.popoverWidth,
+            height: showWelcomeState ? Self.welcomeHeight : Self.browserHeight
+        )
+        .clipped()
         .background(Color(nsColor: .windowBackgroundColor))
     }
 
@@ -542,15 +550,21 @@ public struct PopoverView: View {
 
     private var instanceListSection: some View {
         let res = filterResult
-        let desiredHeight: CGFloat = {
-            if res.visible.isEmpty { return 120 }
-            let rowEstimate = CGFloat(res.visible.count) * 48 + (res.truncated ? 30 : 0) + 12
-            return min(max(rowEstimate, 110), 390)
-        }()
 
         return Group {
-            if res.visible.isEmpty {
+            if !backend.isStateLoaded && backend.snapshot.instances.isEmpty {
+                VStack(spacing: 8) {
+                    Spacer()
+                    ProgressView().controlSize(.small)
+                    Text("Loading cached EC2 fleet…")
+                        .font(.system(size: 12))
+                        .foregroundColor(.secondary)
+                    Spacer()
+                }
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+            } else if res.visible.isEmpty {
                 VStack(spacing: 6) {
+                    Spacer()
                     Image(systemName: vm.selectedTab == .favorites ? "star" : "magnifyingglass")
                         .font(.system(size: 18))
                         .foregroundColor(.secondary)
@@ -558,8 +572,9 @@ public struct PopoverView: View {
                         .font(.system(size: 12))
                         .foregroundColor(.secondary)
                         .multilineTextAlignment(.center)
+                    Spacer()
                 }
-                .frame(maxWidth: .infinity, minHeight: 110)
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
                 .padding(.horizontal, 16)
             } else {
                 ScrollView {
@@ -578,7 +593,6 @@ public struct PopoverView: View {
                     .padding(.horizontal, 10)
                     .padding(.vertical, 6)
                 }
-                .frame(height: desiredHeight)
             }
         }
     }
@@ -628,26 +642,26 @@ public struct PopoverView: View {
                         .truncationMode(.middle)
                     if let badge = inst.environmentBadge {
                         envPill(badge)
+                            .fixedSize()
                     }
                 }
-                HStack(spacing: 4) {
-                    Text(inst.id)
-                        .layoutPriority(0)
-                    Text("·")
-                    Text(inst.ip)
-                        .layoutPriority(1)
-                    if !inst.profile.isEmpty {
-                        Text("·")
-                        Text("\(inst.profile)/\(inst.region)")
-                            .layoutPriority(1)
-                    }
+                Text("\(inst.id) · \(inst.ip)")
+                    .font(.system(size: 10, design: .monospaced))
+                    .foregroundColor(.secondary)
+                    .lineLimit(1)
+                    .truncationMode(.tail)
+                if !inst.profile.isEmpty || !inst.region.isEmpty {
+                    let metaParts = [inst.profile, inst.region, inst.instanceType == "N/A" ? "" : inst.instanceType]
+                        .filter { !$0.isEmpty }
+                    Text(metaParts.joined(separator: " · "))
+                        .font(.system(size: 9.5, design: .monospaced))
+                        .foregroundColor(Color(nsColor: .tertiaryLabelColor))
+                        .lineLimit(1)
+                        .truncationMode(.middle)
                 }
-                .font(.system(size: 10, design: .monospaced))
-                .foregroundColor(.secondary)
-                .lineLimit(1)
-                .truncationMode(.tail)
             }
             .frame(maxWidth: .infinity, alignment: .leading)
+            .help("\(inst.displayName)\nID: \(inst.id)\nIP: \(inst.ip)\nProfile: \(inst.profile)\nRegion: \(inst.region)\nType: \(inst.instanceType)")
             .contentShape(Rectangle())
             .onTapGesture {
                 if vm.selectedTab == .grid {

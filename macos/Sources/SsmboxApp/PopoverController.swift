@@ -3,18 +3,24 @@ import AppKit
 import SwiftUI
 
 public final class PopoverController: NSObject, NSPopoverDelegate {
-    private let popover: NSPopover
-    private let viewModel: PopoverViewModel
+    public let popover: NSPopover
+    public let viewModel: PopoverViewModel
+    private let hostingController: NSHostingController<PopoverView>
     private var globalMonitor: Any?
 
     public init(actions: PopoverActions) {
-        self.popover = NSPopover()
-        self.viewModel = PopoverViewModel()
-        super.init()
+        let pop = NSPopover()
+        pop.behavior = .transient
+        pop.animates = true
 
+        let vm = PopoverViewModel()
+        self.popover = pop
+        self.viewModel = vm
+
+        var controllerRef: PopoverController?
         let wrappedActions = PopoverActions(
-            onClose: { [weak self] in
-                self?.close()
+            onClose: {
+                controllerRef?.close()
                 actions.onClose()
             },
             onOpenSessionsAndTunnels: actions.onOpenSessionsAndTunnels,
@@ -27,11 +33,15 @@ public final class PopoverController: NSObject, NSPopoverDelegate {
             onQuit: actions.onQuit
         )
 
-        let hosting = NSHostingController(rootView: PopoverView(vm: viewModel, actions: wrappedActions))
-        popover.contentViewController = hosting
-        popover.behavior = .transient
-        popover.animates = true
-        popover.delegate = self
+        let hosting = NSHostingController(rootView: PopoverView(vm: vm, actions: wrappedActions))
+        hosting.sizingOptions = .preferredContentSize
+        pop.contentViewController = hosting
+        pop.contentSize = NSSize(width: PopoverView.popoverWidth, height: PopoverView.browserHeight)
+        self.hostingController = hosting
+
+        super.init()
+        controllerRef = self
+        pop.delegate = self
     }
 
     public var isShown: Bool {
@@ -47,11 +57,22 @@ public final class PopoverController: NSObject, NSPopoverDelegate {
     }
 
     public func show(relativeTo button: NSStatusBarButton) {
+        syncContentSize()
         NSApp.activate(ignoringOtherApps: true)
         popover.show(relativeTo: button.bounds, of: button, preferredEdge: .minY)
         popover.contentViewController?.view.window?.makeKey()
         startClickOutsideMonitor()
-        SsmboxBackend.shared.refreshState()
+        if !SsmboxBackend.shared.isRunningOperation {
+            SsmboxBackend.shared.refreshState()
+        }
+    }
+
+    public func syncContentSize() {
+        hostingController.view.layoutSubtreeIfNeeded()
+        let fitted = hostingController.view.fittingSize
+        let width = fitted.width > 0 ? fitted.width : PopoverView.popoverWidth
+        let height = fitted.height > 0 ? fitted.height : PopoverView.browserHeight
+        popover.contentSize = NSSize(width: ceil(width), height: ceil(height))
     }
 
     public func close() {

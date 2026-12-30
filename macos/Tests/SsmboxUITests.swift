@@ -48,9 +48,17 @@ private func noopPopoverActions() -> PopoverActions {
 private func makeSyntheticSnapshot(
     instanceCount: Int,
     longNames: Bool = false,
+    longProfiles: Bool = false,
     cacheExists: Bool = true
 ) -> AppStateSnapshot {
-    let profiles = ["prod", "staging", "dev", "data-platform"]
+    let profiles = longProfiles
+        ? [
+            "aws-org-workload-production-cloudadministrator-eu",
+            "aws-org-workload-staging-poweruser-eu",
+            "aws-org-workload-development-developer-us",
+            "aws-org-shared-services-readonly-global",
+        ]
+        : ["prod", "staging", "dev", "data-platform"]
     let regions = ["eu-west-1", "us-east-1", "eu-central-1"]
     var instances: [InstanceRecord] = []
     instances.reserveCapacity(instanceCount)
@@ -61,7 +69,7 @@ private func makeSyntheticSnapshot(
         let isWin = (idx % 3 == 0)
         let name: String
         if longNames {
-            name = String(format: "acme-production-extremely-long-autoscaling-group-worker-node-%04d-eu-west-1a", idx)
+            name = String(format: "AWS Application Migration Service Replication Server Long Name %04d", idx)
         } else {
             // Include duplicate ASG names to verify dedupe/rendering safety.
             name = (idx % 15 == 0)
@@ -72,7 +80,7 @@ private func makeSyntheticSnapshot(
             InstanceRecord(
                 id: String(format: "i-%017x", idx + 1),
                 name: name,
-                ip: "10.\((idx / 250) % 255).\((idx % 250) + 1).10",
+                ip: "100.91.\((idx / 250) % 255).\((idx % 250) + 1)",
                 instanceType: isWin ? "m6i.xlarge" : "m6i.large",
                 state: idx % 12 == 0 ? "stopped" : "running",
                 platform: isWin ? "Windows" : "Linux",
@@ -80,7 +88,7 @@ private func makeSyntheticSnapshot(
                 azId: "az1",
                 profile: prof,
                 region: reg,
-                tags: ["Environment": prof, "Role": isWin ? "windows-app" : "web"]
+                tags: ["Environment": idx % 2 == 0 ? "prod" : "staging", "Role": isWin ? "windows-app" : "web"]
             )
         )
     }
@@ -104,7 +112,7 @@ private func makeSyntheticSnapshot(
         profiles: profiles,
         availableAwsProfiles: profiles + ["sandbox"],
         regions: regions,
-        defaultProfile: "dev",
+        defaultProfile: profiles[0],
         defaultRegion: "eu-west-1",
         cacheExpiryDays: 14,
         cache: CacheSummary(
@@ -131,6 +139,9 @@ enum SsmboxUITests {
 
         let backend = SsmboxBackend.shared
         let tunnels = TunnelManager.shared
+        let expectedW = Int(PopoverView.popoverWidth)
+        let expectedBrowserH = Int(PopoverView.browserHeight)
+        let expectedWelcomeH = Int(PopoverView.welcomeHeight)
 
         // 1. First-run welcome / empty cache state
         do {
@@ -140,8 +151,8 @@ enum SsmboxUITests {
             )
             let vm = PopoverViewModel()
             let size = measureView(PopoverView(vm: vm, actions: noopPopoverActions()))
-            expectEqual(Int(round(size.width)), 476, "Welcome popover width must stay 476pt")
-            expect(size.height >= 140 && size.height <= 360, "Welcome popover height reasonable (got \(size.height))")
+            expectEqual(Int(round(size.width)), expectedW, "Welcome popover width stays \(expectedW)pt")
+            expectEqual(Int(round(size.height)), expectedWelcomeH, "Welcome popover height stays \(expectedWelcomeH)pt")
         }
 
         // 2. Typical 8-host state + active managed tunnels strip
@@ -163,13 +174,13 @@ enum SsmboxUITests {
             backend.applySyntheticStateForTesting(snapshot: snap)
             let vm = PopoverViewModel()
             let size = measureView(PopoverView(vm: vm, actions: noopPopoverActions()))
-            expectEqual(Int(round(size.width)), 476, "8-host popover width stays 476pt")
-            expect(size.height <= 680, "8-host popover fits cleanly on 13-inch display (got \(size.height))")
+            expectEqual(Int(round(size.width)), expectedW, "8-host popover width stays \(expectedW)pt")
+            expectEqual(Int(round(size.height)), expectedBrowserH, "8-host popover height stays \(expectedBrowserH)pt")
         }
 
-        // 3. Scale stress test: 2,500 EC2 instances (exceeds 2,100+ real-world fleets)
+        // 3. Scale stress test: 2,500 EC2 instances with 48-char enterprise SSO profiles & long names
         do {
-            let snap2500 = makeSyntheticSnapshot(instanceCount: 2500)
+            let snap2500 = makeSyntheticSnapshot(instanceCount: 2500, longNames: true, longProfiles: true)
             let jsonData = try! JSONEncoder().encode(snap2500)
             let t0 = CFAbsoluteTimeGetCurrent()
             let decoded = try! JSONDecoder().decode(AppStateSnapshot.self, from: jsonData)
@@ -184,45 +195,74 @@ enum SsmboxUITests {
             let tLayout = CFAbsoluteTimeGetCurrent()
             let fullSize = measureView(PopoverView(vm: vm, actions: noopPopoverActions()))
             let layoutTime = CFAbsoluteTimeGetCurrent() - tLayout
-            expectEqual(Int(round(fullSize.width)), 476, "2,500-host popover width stays 476pt")
-            expect(fullSize.height >= 450 && fullSize.height <= 680, "2,500-host popover height stays bounded (got \(fullSize.height))")
+            expectEqual(Int(round(fullSize.width)), expectedW, "2,500-host popover width stays \(expectedW)pt")
+            expectEqual(Int(round(fullSize.height)), expectedBrowserH, "2,500-host popover height stays fixed \(expectedBrowserH)pt")
             expect(layoutTime < 1.5, "2,500-host popover layout stays snappy (took \(layoutTime)s)")
 
-            // Inline search narrowing 2,500 hosts down to 1 match shrinks cleanly.
+            // Inline search narrowing 2,500 hosts -> 1 match -> 0 matches keeps popover height stable (no vertical jitter)
             vm.searchText = decoded.instances[1777].id
-            let narrowed = measureView(PopoverView(vm: vm, actions: noopPopoverActions()))
-            expectEqual(Int(round(narrowed.width)), 476, "Filtered popover width stays 476pt")
-            expect(narrowed.height < fullSize.height, "1-match popover is shorter than full capped list")
+            let oneMatch = measureView(PopoverView(vm: vm, actions: noopPopoverActions()))
+            expectEqual(Int(round(oneMatch.width)), expectedW, "1-match popover width stays \(expectedW)pt")
+            expectEqual(Int(round(oneMatch.height)), expectedBrowserH, "1-match popover height stays stable \(expectedBrowserH)pt")
+
+            vm.searchText = "definitely-not-a-host-zzzz"
+            let zeroMatch = measureView(PopoverView(vm: vm, actions: noopPopoverActions()))
+            expectEqual(Int(round(zeroMatch.width)), expectedW, "0-match popover width stays \(expectedW)pt")
+            expectEqual(Int(round(zeroMatch.height)), expectedBrowserH, "0-match popover height stays stable \(expectedBrowserH)pt")
+
+            // Profile filter selected with a 48-char SSO profile name never widens popover
+            vm.searchText = ""
+            vm.selectedProfile = decoded.profiles[0]
+            let profFiltered = measureView(PopoverView(vm: vm, actions: noopPopoverActions()))
+            expectEqual(Int(round(profFiltered.width)), expectedW, "48-char profile filter keeps width \(expectedW)pt")
 
             // Grid selection mode
-            vm.searchText = ""
+            vm.selectedProfile = "__ALL__"
             vm.selectedTab = .grid
             vm.toggleGridSelection(decoded.instances[0].id)
             vm.toggleGridSelection(decoded.instances[1].id)
             let gridSize = measureView(PopoverView(vm: vm, actions: noopPopoverActions()))
-            expectEqual(Int(round(gridSize.width)), 476, "Grid mode popover width stays 476pt")
-            expect(gridSize.height <= 720, "Grid mode popover height stays bounded (got \(gridSize.height))")
+            expectEqual(Int(round(gridSize.width)), expectedW, "Grid mode popover width stays \(expectedW)pt")
+            expectEqual(Int(round(gridSize.height)), expectedBrowserH, "Grid mode popover height stays \(expectedBrowserH)pt")
         }
 
-        // 4. Extreme 80-char hostnames never widen PopoverView
+        // 4. Real PopoverController + NSPopover sizingOptions & contentSize sync regression check
         do {
             backend.applySyntheticStateForTesting(
-                snapshot: makeSyntheticSnapshot(instanceCount: 12, longNames: true)
+                snapshot: makeSyntheticSnapshot(instanceCount: 0, cacheExists: false)
             )
-            let vm = PopoverViewModel()
-            let size = measureView(PopoverView(vm: vm, actions: noopPopoverActions()))
-            expectEqual(Int(round(size.width)), 476, "80-char hostnames must never widen popover beyond 476pt")
+            let ctrl = PopoverController(actions: noopPopoverActions())
+            if let hosting = ctrl.popover.contentViewController as? NSHostingController<PopoverView> {
+                expect(
+                    hosting.sizingOptions.contains(.preferredContentSize),
+                    "NSHostingController MUST enable .preferredContentSize so NSPopover never overflows above menu bar"
+                )
+            } else {
+                expect(false, "PopoverController contentViewController must be NSHostingController<PopoverView>")
+            }
+
+            ctrl.syncContentSize()
+            expectEqual(Int(round(ctrl.popover.contentSize.width)), expectedW, "PopoverController welcome width synced")
+            expectEqual(Int(round(ctrl.popover.contentSize.height)), expectedWelcomeH, "PopoverController welcome height synced")
+
+            backend.applySyntheticStateForTesting(
+                snapshot: makeSyntheticSnapshot(instanceCount: 2500, longNames: true, longProfiles: true)
+            )
+            RunLoop.main.run(until: Date().addingTimeInterval(0.05))
+            ctrl.syncContentSize()
+            expectEqual(Int(round(ctrl.popover.contentSize.width)), expectedW, "PopoverController 2,500-host width synced")
+            expectEqual(Int(round(ctrl.popover.contentSize.height)), expectedBrowserH, "PopoverController 2,500-host height synced")
         }
 
-        // 5. Sessions & Tunnels window (both tabs)
+        // 5. Sessions & Tunnels window (both tabs, long enterprise profile names)
         do {
-            let snap = makeSyntheticSnapshot(instanceCount: 20)
+            let snap = makeSyntheticSnapshot(instanceCount: 20, longNames: true, longProfiles: true)
             let sessions = (0..<25).map { idx in
                 ActiveSessionRecord(
                     sessionId: "user-00000000000\(idx)",
                     target: snap.instances[idx % snap.instances.count].id,
                     targetName: snap.instances[idx % snap.instances.count].name,
-                    profile: "prod",
+                    profile: snap.profiles[0],
                     region: "eu-west-1",
                     status: "Connected",
                     owner: "arn:aws:sts::111111111111:assumed-role/Ops/alice@example.com",
@@ -247,7 +287,7 @@ enum SsmboxUITests {
         // 6. Parameter Store window
         do {
             let vm = ParameterStoreViewModel()
-            vm.selectedProfile = "prod"
+            vm.selectedProfile = "aws-org-workload-production-cloudadministrator-eu"
             vm.selectedRegion = "eu-west-1"
             vm.pathPrefix = "/app/prod"
             vm.parameters = (0..<40).map { idx in
@@ -296,7 +336,7 @@ enum SsmboxUITests {
             }
 
             let wizVM = SetupWizardViewModel()
-            wizVM.loadFromSnapshot(makeSyntheticSnapshot(instanceCount: 4))
+            wizVM.loadFromSnapshot(makeSyntheticSnapshot(instanceCount: 4, longProfiles: true))
             let wizSize = measureView(SetupWizardView(vm: wizVM, onDismiss: {}))
             expectEqual(Int(round(wizSize.width)), 540, "SetupWizard width is 540pt")
             expectEqual(Int(round(wizSize.height)), 470, "SetupWizard height is 470pt")
